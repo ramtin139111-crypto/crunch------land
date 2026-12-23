@@ -1,0 +1,36 @@
+<!DOCTYPE html><html lang="fa" dir="rtl"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>مدیریت | Crunch Land</title>
+<style>body{margin:auto;max-width:560px;padding:16px;background:#000;color:#fff;font:15px Tahoma,sans-serif}input,select,textarea,button{box-sizing:border-box;width:100%;margin:5px 0;padding:12px;border-radius:14px;border:1px solid #fff3;background:#ffffff12;color:#fff;font:inherit}option{color:#000}button{background:#ffb900;color:#000;font-weight:700;cursor:pointer}label input{width:auto}.row{display:flex;gap:8px;align-items:center;border:1px solid #fff2;border-radius:16px;padding:8px;margin:8px 0}.row span{flex:1}.row button{width:auto}img{width:48px;height:48px;object-fit:cover;border-radius:10px}#msg{color:#ffb900;position:sticky;top:0;background:#000}[hidden]{display:none!important}</style>
+<h2>پنل مدیریت CRUNCH LAND</h2><p id="msg" role="status"></p>
+<form id="login"><input name="email" type="email" placeholder="ایمیل مدیر" required><input name="password" type="password" placeholder="رمز عبور" required><button>ورود</button></form>
+<div id="app" hidden><form id="f"><input type="hidden" name="id">
+<input name="name_fa" placeholder="نام فارسی" required><input name="name_en" placeholder="نام انگلیسی">
+<textarea name="desc_fa" placeholder="توضیحات فارسی"></textarea><textarea name="desc_en" placeholder="توضیحات انگلیسی"></textarea>
+<select name="category"><option value="snacks">اسنک‌ها</option><option value="drinks">نوشیدنی‌ها</option></select>
+<input name="price" type="number" min="0" placeholder="قیمت (تومان)"><input name="sort" type="number" placeholder="ترتیب نمایش">
+<label>تصویر<input name="file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+<label><input name="available" type="checkbox" checked> موجود</label><button>ذخیره</button><button type="reset">محصول جدید</button></form><div id="list"></div></div>
+<script src="config.js"></script>
+<script>
+const $=id=>document.getElementById(id),f=$("f");let token="",rows=[];
+const say=t=>$("msg").textContent=t;
+async function api(path,o={}){const r=await fetch(CFG.url+path,{...o,headers:{apikey:CFG.key,...(token&&{Authorization:"Bearer "+token}),...o.headers}});
+ const d=await r.json().catch(()=>null);if(!r.ok)throw Error(r.status===401?"نشست تمام شده؛ صفحه را تازه کنید و دوباره وارد شوید":d?.message||d?.error_description||d?.msg||r.status);return d}
+const json=(method,body)=>({method,headers:{"Content-Type":"application/json",Prefer:"return=representation"},body:body&&JSON.stringify(body)});
+const run=fn=>async e=>{e.preventDefault();say("...");try{await fn(e)}catch(x){say("خطا: "+x.message)}};
+async function load(){rows=await api("/rest/v1/products?order=category.desc,sort,id");$("list").replaceChildren(...rows.map(p=>{
+ const d=document.createElement("div");d.className="row";if(p.image_url){const i=new Image();i.src=p.image_url;i.alt="";d.append(i)}
+ const s=document.createElement("span");s.textContent=p.name_fa+(p.price!=null?" · "+p.price.toLocaleString("fa-IR"):"")+(p.available?"":" · ناموجود");d.append(s);
+ const b=(t,fn)=>{const x=document.createElement("button");x.textContent=t;x.onclick=run(fn);d.append(x)};
+ b("ویرایش",()=>{for(const k of ["id","name_fa","name_en","desc_fa","desc_en","category","price","sort"])f[k].value=p[k]??"";f.available.checked=p.available;f.file.value="";say("");scrollTo(0,0)});
+ b("حذف",async()=>{if(!confirm("حذف "+p.name_fa+"؟"))return say("");await api("/rest/v1/products?id=eq."+p.id,json("DELETE"));await load();say("حذف شد")});return d}))}
+$("login").onsubmit=run(async e=>{if(!CFG.url)throw Error("ابتدا config.js را تنظیم کنید");
+ const d=await api("/auth/v1/token?grant_type=password",json("POST",Object.fromEntries(new FormData(e.target))));token=d.access_token;
+ if(!(await api("/rest/v1/rpc/is_admin",json("POST",{})))){token="";throw Error("این حساب مدیر نیست")}
+ $("login").hidden=true;$("app").hidden=false;e.target.reset();await load();say("")});
+f.onreset=()=>{f.id.value=""};
+f.onsubmit=run(async()=>{const id=f.id.value,old=rows.find(p=>p.id==id);
+ const p={name_fa:f.name_fa.value.trim(),name_en:f.name_en.value.trim()||null,desc_fa:f.desc_fa.value.trim()||null,desc_en:f.desc_en.value.trim()||null,category:f.category.value,price:f.price.value===""?null:+f.price.value,sort:+f.sort.value,available:f.available.checked};
+ for(const k of ["name","desc"])if(old&&(old[k+"_fa"]!==p[k+"_fa"]||old[k+"_en"]!==p[k+"_en"]))p[k+"_key"]=null;
+ const file=f.file.files[0];if(file){const n=crypto.randomUUID()+"."+file.type.split("/")[1];await api("/storage/v1/object/products/"+n,{method:"POST",headers:{"Content-Type":file.type},body:file});p.image_url=CFG.url+"/storage/v1/object/public/products/"+n}
+ const d=await api("/rest/v1/products"+(id?"?id=eq."+id:""),json(id?"PATCH":"POST",p));if(!d.length)throw Error("ذخیره نشد");f.reset();await load();say("ذخیره شد")});
+</script></html>
